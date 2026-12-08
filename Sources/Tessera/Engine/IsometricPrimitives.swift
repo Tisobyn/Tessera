@@ -16,23 +16,74 @@ struct IsoProjector {
     }
 }
 
+// MARK: - Animation Easing & Interpolation Helpers
+
+enum IsoAnim {
+    static func clamp(_ x: Double, _ lo: Double = 0, _ hi: Double = 1) -> Double {
+        min(hi, max(lo, x))
+    }
+
+    static func easeOutCubic(_ t: Double) -> CGFloat {
+        let u = 1.0 - clamp(t)
+        return CGFloat(1.0 - u * u * u)
+    }
+
+    static func easeInOutCubic(_ t: Double) -> CGFloat {
+        let x = clamp(t)
+        return CGFloat(x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2)
+    }
+
+    /// Snappy spring ease-out with subtle tactile overshoot (settles cleanly at 1.0)
+    static func springOut(_ t: Double) -> CGFloat {
+        let x = clamp(t)
+        if x >= 1.0 { return 1.0 }
+        if x <= 0.0 { return 0.0 }
+        let decay = exp(-7.2 * x)
+        let osc = cos(9.5 * x)
+        return CGFloat(1.0 - decay * osc)
+    }
+
+    /// Staggered local progress [0, 1] for index `i` out of `total`
+    static func staggered(_ t: Double, index: Int, maxDelay: Double = 0.42, span: Double = 0.58) -> Double {
+        let delay = min(maxDelay, Double(index) * 0.032)
+        return clamp((t - delay) / max(0.15, span))
+    }
+
+    static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat {
+        a + (b - a) * t
+    }
+
+    static func lerpPoint(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+        CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+    }
+
+    static func quadBezierPoint(p0: CGPoint, control: CGPoint, p1: CGPoint, t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        let x = u * u * p0.x + 2 * u * t * control.x + t * t * p1.x
+        let y = u * u * p0.y + 2 * u * t * control.y + t * t * p1.y
+        return CGPoint(x: x, y: y)
+    }
+}
+
 // MARK: - Core 2.5D Tessera Architectural Rendering Primitives
 
 enum IsoRenderer {
 
-    // Architectural blueprint isometric dot-matrix + subtle radial cyan aura
+    // Architectural blueprint isometric dot-matrix + subtle breathing radial cyan aura
     static func drawIsometricGrid(
         context: inout GraphicsContext,
         size: CGSize,
         theme: TesseraTheme,
-        spacing: CGFloat = 38
+        spacing: CGFloat = 38,
+        time: Double = 0
     ) {
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let breath = 0.5 + 0.5 * sin(time * 1.35)
 
         // Subtle ambient center glow
         let aura = Gradient(stops: [
-            .init(color: theme.accent.opacity(theme.isDark ? 0.08 : 0.05), location: 0.0),
-            .init(color: theme.secondaryAccent.opacity(theme.isDark ? 0.03 : 0.02), location: 0.45),
+            .init(color: theme.accent.opacity(theme.isDark ? (0.07 + 0.03 * breath) : (0.045 + 0.02 * breath)), location: 0.0),
+            .init(color: theme.secondaryAccent.opacity(theme.isDark ? 0.035 : 0.02), location: 0.45),
             .init(color: Color.clear, location: 0.85)
         ])
         context.fill(
@@ -214,7 +265,8 @@ enum IsoRenderer {
         theme: TesseraTheme,
         leftLabel: String? = nil,
         topLabel: String? = nil,
-        darkLeftFace: Bool = false
+        darkLeftFace: Bool = false,
+        opacityMultiplier: Double = 1.0
     ) {
         let topColor: Color
         let leftColor: Color
@@ -286,7 +338,7 @@ enum IsoRenderer {
             fluteColor: flute,
             strokeColor: theme.isoStroke,
             glintColor: state == .dimmed || state == .empty ? nil : theme.isoTopGlint,
-            opacity: opacity,
+            opacity: opacity * opacityMultiplier,
             leftFaceLabel: leftLabel,
             leftLabelColor: leftTextColor,
             topFaceLabel: topLabel,
@@ -301,36 +353,40 @@ enum IsoRenderer {
         pillCenter: CGPoint,
         text: String,
         theme: TesseraTheme,
-        accent: Bool = false
+        accent: Bool = false,
+        opacity: Double = 1.0
     ) {
-        let lineColor = accent ? theme.accentBright : (theme.isDark ? Color(hex: 0x64748B) : Color(hex: 0x475569))
+        context.drawLayer { layer in
+            layer.opacity = opacity
+            let lineColor = accent ? theme.accentBright : (theme.isDark ? Color(hex: 0x64748B) : Color(hex: 0x475569))
 
-        var line = Path()
-        line.move(to: anchor)
-        line.addLine(to: pillCenter)
-        context.stroke(line, with: .color(lineColor), lineWidth: 1.05)
+            var line = Path()
+            line.move(to: anchor)
+            line.addLine(to: pillCenter)
+            layer.stroke(line, with: .color(lineColor), lineWidth: 1.05)
 
-        let dotRect = CGRect(x: anchor.x - 2.8, y: anchor.y - 2.8, width: 5.6, height: 5.6)
-        context.fill(Path(ellipseIn: dotRect), with: .color(accent ? theme.accentBright : Color.white))
-        context.stroke(Path(ellipseIn: dotRect), with: .color(theme.isoStroke), lineWidth: 0.9)
+            let dotRect = CGRect(x: anchor.x - 2.8, y: anchor.y - 2.8, width: 5.6, height: 5.6)
+            layer.fill(Path(ellipseIn: dotRect), with: .color(accent ? theme.accentBright : Color.white))
+            layer.stroke(Path(ellipseIn: dotRect), with: .color(theme.isoStroke), lineWidth: 0.9)
 
-        let charW: CGFloat = 7.0
-        let pillW = max(46, CGFloat(text.count) * charW + 20)
-        let pillH: CGFloat = 24
-        let pillRect = CGRect(x: pillCenter.x - pillW / 2, y: pillCenter.y - pillH / 2, width: pillW, height: pillH)
-        let pillPath = Path(roundedRect: pillRect, cornerRadius: 12)
+            let charW: CGFloat = 7.0
+            let pillW = max(46, CGFloat(text.count) * charW + 20)
+            let pillH: CGFloat = 24
+            let pillRect = CGRect(x: pillCenter.x - pillW / 2, y: pillCenter.y - pillH / 2, width: pillW, height: pillH)
+            let pillPath = Path(roundedRect: pillRect, cornerRadius: 12)
 
-        context.fill(pillPath, with: .color(accent ? theme.accent : theme.isoCalloutBg))
-        context.stroke(
-            pillPath,
-            with: .color(accent ? theme.accentBright : theme.isoCalloutBorder),
-            lineWidth: 1.0
-        )
+            layer.fill(pillPath, with: .color(accent ? theme.accent : theme.isoCalloutBg))
+            layer.stroke(
+                pillPath,
+                with: .color(accent ? theme.accentBright : theme.isoCalloutBorder),
+                lineWidth: 1.0
+            )
 
-        let label = Text(text)
-            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-            .foregroundStyle(Color.white)
-        context.draw(label, at: pillCenter, anchor: .center)
+            let label = Text(text)
+                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Color.white)
+            layer.draw(label, at: pillCenter, anchor: .center)
+        }
     }
 
     // Floating badge perched above graph/tree nodes
@@ -339,37 +395,87 @@ enum IsoRenderer {
         center: CGPoint,
         text: String,
         theme: TesseraTheme,
-        accent: Bool
+        accent: Bool,
+        opacity: Double = 1.0
     ) {
-        let w = max(24, CGFloat(text.count) * 7.2 + 12)
-        let h: CGFloat = 21
-        let rect = CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
-        let path = Path(roundedRect: rect, cornerRadius: 10.5)
+        context.drawLayer { layer in
+            layer.opacity = opacity
+            let w = max(24, CGFloat(text.count) * 7.2 + 12)
+            let h: CGFloat = 21
+            let rect = CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
+            let path = Path(roundedRect: rect, cornerRadius: 10.5)
 
-        context.fill(path, with: .color(accent ? theme.accent : theme.isoCalloutBg))
-        context.stroke(
-            path,
-            with: .color(accent ? theme.accentBright : theme.isoCalloutBorder),
-            lineWidth: 1.0
-        )
+            layer.fill(path, with: .color(accent ? theme.accent : theme.isoCalloutBg))
+            layer.stroke(
+                path,
+                with: .color(accent ? theme.accentBright : theme.isoCalloutBorder),
+                lineWidth: 1.0
+            )
 
-        let label = Text(text)
-            .font(.system(size: 11, weight: .bold, design: .monospaced))
-            .foregroundStyle(Color.white)
-        context.draw(label, at: center, anchor: .center)
+            let label = Text(text)
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(Color.white)
+            layer.draw(label, at: center, anchor: .center)
+        }
     }
 
     static func drawShadow(
         context: inout GraphicsContext,
         proj: IsoProjector,
         x: CGFloat, y: CGFloat,
-        dx: CGFloat, dy: CGFloat
+        dx: CGFloat, dy: CGFloat,
+        scaleFactor: CGFloat = 1.0,
+        opacity: Double = 0.24
     ) {
         let c = proj.project(x: x + dx / 2, y: y + dy / 2, z: 0)
-        let w = (dx + dy) * proj.scale * 0.65
+        let w = (dx + dy) * proj.scale * 0.65 * scaleFactor
         let h = w * 0.45
         let rect = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
-        context.fill(Path(ellipseIn: rect), with: .color(Color.black.opacity(0.24)))
+        context.fill(Path(ellipseIn: rect), with: .color(Color.black.opacity(opacity)))
+    }
+
+    // Animated glowing energy pulse sliding along an active edge or curved link
+    static func drawTravelingPulse(
+        context: inout GraphicsContext,
+        from: CGPoint,
+        to: CGPoint,
+        control: CGPoint? = nil,
+        time: Double,
+        color: Color,
+        speed: Double = 0.65,
+        phaseOffset: Double = 0
+    ) {
+        let raw = (time * speed + phaseOffset).truncatingRemainder(dividingBy: 1.0)
+        let t = CGFloat(raw < 0 ? raw + 1.0 : raw)
+        let pt: CGPoint
+        if let control {
+            pt = IsoAnim.quadBezierPoint(p0: from, control: control, p1: to, t: t)
+        } else {
+            pt = IsoAnim.lerpPoint(from, to, t)
+        }
+        let fade = sin(Double(t) * .pi)
+        let haloR: CGFloat = 8.5
+        let haloRect = CGRect(x: pt.x - haloR, y: pt.y - haloR, width: haloR * 2, height: haloR * 2)
+        context.fill(Path(ellipseIn: haloRect), with: .color(color.opacity(0.32 * fade)))
+
+        let coreR: CGFloat = 3.2
+        let coreRect = CGRect(x: pt.x - coreR, y: pt.y - coreR, width: coreR * 2, height: coreR * 2)
+        context.fill(Path(ellipseIn: coreRect), with: .color(Color.white.opacity(0.95 * fade)))
+    }
+
+    // Expanding radar ripple ring for active focal points
+    static func drawRadarRipple(
+        context: inout GraphicsContext,
+        center: CGPoint,
+        time: Double,
+        color: Color,
+        maxRadius: CGFloat = 18
+    ) {
+        let phase = (time * 0.85).truncatingRemainder(dividingBy: 1.0)
+        let r = 4.5 + CGFloat(phase) * maxRadius
+        let alpha = (1.0 - phase) * 0.65
+        let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+        context.stroke(Path(ellipseIn: rect), with: .color(color.opacity(alpha)), lineWidth: 1.4)
     }
 }
 

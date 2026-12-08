@@ -45,11 +45,8 @@ struct LessonStageView: View {
             }
             .padding(.horizontal, 4)
 
-            // 2.5D Isometric Diagram Canvas
+            // 2.5D Isometric Diagram Canvas (persistent across steps for smooth 60fps spring transitions)
             IsometricSceneView(scene: step.scene, theme: theme)
-                .id("\(lesson.id)-\(state.currentStepIndex)")
-                .transition(.opacity)
-                .animation(.easeInOut(duration: 0.24), value: state.currentStepIndex)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // Bottom Timeline Stepper Card
@@ -69,10 +66,58 @@ private struct LessonStepperBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("STEP TIMELINE")
-                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    .tracking(0.9)
-                    .foregroundStyle(theme.accentBright)
+                HStack(spacing: 8) {
+                    Text("STEP TIMELINE")
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .tracking(0.9)
+                        .foregroundStyle(theme.accentBright)
+
+                    // Auto-play / Pause pill
+                    Button {
+                        state.togglePlayback()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(state.isPlaying ? "Pause" : "Play")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(state.isPlaying ? Color.white : theme.textPrimary)
+                        .padding(.horizontal, 8.5)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            Capsule()
+                                .fill(state.isPlaying ? AnyShapeStyle(theme.accentButtonGradient) : AnyShapeStyle(theme.cardElevated))
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(state.isPlaying ? theme.accentBright.opacity(0.6) : theme.border, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(state.isPlaying ? "Pause animation (⌘P)" : "Auto-play lesson steps (⌘P)")
+
+                    // Speed selector pill
+                    Button {
+                        state.cyclePlaybackSpeed()
+                    } label: {
+                        Text(state.playbackSpeedLabel)
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundStyle(theme.textSecondary)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                Capsule()
+                                    .fill(theme.cardElevated)
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(theme.border, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Change playback speed")
+                }
 
                 Spacer()
 

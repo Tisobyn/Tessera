@@ -31,6 +31,11 @@ struct TesseraApp: App {
                 }
                 .keyboardShortcut(.leftArrow, modifiers: [])
 
+                Button(appState.isPlaying ? "Pause Auto-Play" : "Play Lesson Steps") {
+                    appState.togglePlayback()
+                }
+                .keyboardShortcut("p", modifiers: .command)
+
                 Divider()
 
                 Button("Quick Search…") {

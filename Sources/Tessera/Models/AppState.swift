@@ -34,7 +34,11 @@ final class AppState {
     var recentLessons: [RecentLessonEntry] = []
     var toastMessage: String? = nil
 
+    var isPlaying: Bool = false
+    var playbackSpeed: Double = 1.0
+
     private var toastTask: Task<Void, Never>?
+    private var playbackTask: Task<Void, Never>?
 
     init() {
         let builtChapters = Curriculum.allChapters
@@ -78,6 +82,7 @@ final class AppState {
     }
 
     func selectLesson(_ lessonId: String, step: Int = 0) {
+        stopPlayback()
         guard let lesson = allLessons.first(where: { $0.id == lessonId }) else { return }
         withAnimation(.easeInOut(duration: 0.22)) {
             activeSection = .learn
@@ -92,7 +97,10 @@ final class AppState {
         persistState()
     }
 
-    func goToStep(_ index: Int) {
+    func goToStep(_ index: Int, fromPlayback: Bool = false) {
+        if !fromPlayback {
+            stopPlayback()
+        }
         let clamped = max(0, min(index, currentLesson.steps.count - 1))
         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
             currentStepIndex = clamped
@@ -100,6 +108,60 @@ final class AppState {
         recordVisit(lessonId: currentLesson.id, step: clamped)
         checkCompletion()
         persistState()
+    }
+
+    func togglePlayback() {
+        if isPlaying {
+            stopPlayback()
+            return
+        }
+        if isLastStep {
+            goToStep(0, fromPlayback: true)
+        }
+        isPlaying = true
+        schedulePlaybackLoop()
+    }
+
+    func stopPlayback() {
+        playbackTask?.cancel()
+        playbackTask = nil
+        isPlaying = false
+    }
+
+    func cyclePlaybackSpeed() {
+        let speeds: [Double] = [0.75, 1.0, 1.5, 2.0]
+        if let idx = speeds.firstIndex(of: playbackSpeed) {
+            playbackSpeed = speeds[(idx + 1) % speeds.count]
+        } else {
+            playbackSpeed = 1.0
+        }
+        if isPlaying {
+            schedulePlaybackLoop()
+        }
+    }
+
+    var playbackSpeedLabel: String {
+        if playbackSpeed == floor(playbackSpeed) {
+            return "\(Int(playbackSpeed))x"
+        }
+        return String(format: "%.2gx", playbackSpeed)
+    }
+
+    private func schedulePlaybackLoop() {
+        playbackTask?.cancel()
+        playbackTask = Task { @MainActor in
+            while !Task.isCancelled && isPlaying {
+                let interval = max(0.65, 2.1 / playbackSpeed)
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled && isPlaying else { break }
+                if currentStepIndex < currentLesson.steps.count - 1 {
+                    goToStep(currentStepIndex + 1, fromPlayback: true)
+                } else {
+                    stopPlayback()
+                    break
+                }
+            }
+        }
     }
 
     func nextStepOrLesson() {
@@ -131,6 +193,7 @@ final class AppState {
     }
 
     func toggleSearch() {
+        if !isSearchOpen { stopPlayback() }
         withAnimation(.easeInOut(duration: 0.16)) {
             isSearchOpen.toggle()
         }
