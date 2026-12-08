@@ -8,8 +8,9 @@ Package.resolved
 xcuserdata/
 DerivedData/
 
-# Packaged macOS app bundle (rebuild via ./Scripts/build_app.sh)
+# Packaged macOS app bundle & disk image (rebuild via ./Scripts/build_app.sh & build_dmg.sh)
 Tessera.app/
+*.dmg
 
 # macOS system files
 .DS_Store
