@@ -1,0 +1,16 @@
+# Swift Package Manager & Xcode build artifacts
+.build/
+.swiftpm/
+Packages/
+Package.resolved
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+
+# Packaged macOS app bundle (rebuild via ./Scripts/build_app.sh)
+Tessera.app/
+
+# macOS system files
+.DS_Store
+._*
